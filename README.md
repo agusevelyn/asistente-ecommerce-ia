@@ -10,7 +10,7 @@ El proyecto consiste en un asistente de atención al cliente para un ecommerce. 
 
 Estas consultas suelen ser repetitivas y requieren que un representante busque información en distintas fuentes. La automatización permite reducir los tiempos de respuesta y liberar tiempo para gestiones que necesitan intervención humana.
 
-El asistente trabaja con datos ficticios y responde en el chat de n8n. No modifica pedidos ni ejecuta pagos, cancelaciones o cambios de datos personales.
+El asistente trabaja con datos ficticios y responde tanto en el chat de n8n como mediante un Webhook que permite recibir consultas de otra aplicación. No modifica pedidos ni ejecuta pagos, cancelaciones o cambios de datos personales.
 
 ### ROI estimado
 
@@ -43,9 +43,22 @@ Cuando cambian las políticas del comercio, se actualiza el texto fuente y se vu
 
 ### Workflow principal
 
-`Chat Trigger → AI Agent → Code in JavaScript → If`
+El workflow principal tiene dos disparadores independientes que convergen en el mismo proceso:
 
-La rama verdadera del If devuelve la respuesta válida al chat. La rama falsa conduce a Edit Fields, que contiene un mensaje alternativo ante errores.
+- **When chat message received:** recibe mensajes desde el chat interno de n8n.
+- **Webhook (POST):** recibe solicitudes HTTP externas con un objeto JSON que contiene la pregunta en el campo `chatInput`.
+
+Ambos se conectan al nodo Edit Fields llamado **Normalizar entrada**, que transforma los formatos de entrada en un mismo campo de texto y elimina espacios al principio y al final.
+
+```javascript
+{{ String($json.chatInput ?? $json.body?.chatInput ?? '').trim() }}
+```
+
+A partir de allí, las dos entradas comparten el mismo recorrido:
+
+`Normalizar entrada → AI Agent → Code in JavaScript → If`
+
+La rama verdadera del If devuelve la respuesta válida al canal que inició la consulta. La rama falsa conduce a Edit Fields, que contiene un mensaje alternativo ante errores. El Webhook está configurado para responder cuando finaliza el último nodo ejecutado; en el chat se muestra el campo `output`.
 
 El agente cuenta con las siguientes herramientas:
 
@@ -54,7 +67,13 @@ El agente cuenta con las siguientes herramientas:
 | Supabase Vector Store | Recupera fragmentos relevantes de la base de conocimiento por similitud semántica (RAG). |
 | Google Sheets | Recupera el registro de un pedido mediante el número exacto indicado por el usuario. |
 
-El Chat Trigger recibe la consulta como texto. El agente interpreta la intención y selecciona una de las dos fuentes según el tipo de pregunta. Las consultas generales se resuelven con Supabase (hasta dos resultados); las de estado de pedidos, con Google Sheets.
+El agente recibe el campo de texto normalizado, interpreta la intención y selecciona una de las dos fuentes según el tipo de pregunta. Las consultas generales se resuelven con Supabase (hasta dos resultados); las de estado de pedidos, con Google Sheets.
+
+### ¿Por qué un AI Agent con RAG y no una consulta estática?
+
+Una consulta estática sería suficiente para buscar el estado de un pedido si ya se conoce su identificador, pero no resolvería por sí sola la variedad de preguntas en lenguaje natural sobre envíos, medios de pago, cambios o devoluciones. Mantener respuestas fijas y reglas para cada posible formulación obligaría a modificar el flujo ante nuevas preguntas o cambios en las políticas del comercio.
+
+El AI Agent permite interpretar la intención y elegir dinámicamente la herramienta adecuada. RAG (generación aumentada por recuperación) permite buscar por similitud semántica en la base de conocimiento y aportar al modelo los fragmentos relevantes en cada consulta. Así se puede actualizar el contenido sin reentrenar el modelo ni reescribir todas las respuestas. Para los pedidos utilizo una búsqueda exacta en Google Sheets, porque un número de pedido no debe resolverse mediante similitud semántica. La combinación permite aprovechar el criterio del agente para elegir la fuente y utilizar una comprobación determinista cuando el dato debe coincidir exactamente.
 
 Para los pedidos, el filtro de Google Sheets utiliza el número como dato numérico, no como texto:
 
@@ -74,7 +93,7 @@ La solución combina componentes locales y servicios en la nube.
 
 - **n8n local:** permite diseñar, ejecutar y controlar las automatizaciones en mi computadora.
 - **Ollama local:** genera embeddings con nomic-embed-text, sin enviar el texto de esa etapa a una API de embeddings externa. Mantiene independencia del proveedor de embeddings y evita el cobro por cada vector generado, aunque requiere recursos del equipo.
-- **Supabase:** almacena los documentos vectorizados y permite recuperar información relevante a través de la función `match_documents`.
+- **Supabase con pgvector:** elegí esta base vectorial porque permite almacenar los embeddings junto con el texto original y sus metadatos, recuperar fragmentos por similitud mediante la función `match_documents` e integrarse directamente con los nodos de ingesta y recuperación de n8n. Al reutilizar la misma tabla y el mismo modelo de embeddings en ambas etapas, puedo actualizar las políticas sin reentrenar el LLM. El servicio en la nube evita mantener otro servidor de base de datos local, a cambio de depender de Internet y de los límites y costos del servicio.
 - **Google Sheets:** funciona como fuente estructurada y actualizable de los pedidos.
 - **Google Gemini 3 Flash Preview:** modelo de lenguaje en la nube seleccionado para el AI Agent. Inicialmente probé Qwen 2.5:3b con Ollama, pero en algunas ejecuciones no utilizaba las herramientas indicadas o inventaba estados de pedidos inexistentes. En las pruebas de la versión final, Gemini seleccionó correctamente Supabase y Google Sheets. Por eso elegí mantener la generación en la nube y los embeddings en local.
 
@@ -112,6 +131,18 @@ El campo fecha_compra corresponde exclusivamente a la fecha de compra. No lo int
 ```
 
 ## 5. Pruebas de funcionamiento y manejo de errores
+
+### Pruebas de los dos disparadores y de la actualización de la base
+
+Después de incorporar Webhook y Normalizar entrada, volví a probar el chat interno con el pedido 12347. Google Sheets devolvió el registro correspondiente y la respuesta final fue: “El estado de tu pedido 12347 es: Entregado.”
+
+Para probar la segunda entrada, envié solicitudes POST desde Windows PowerShell a la URL local de prueba. Una consulta sobre medios de pago activó Supabase Vector Store y devolvió los medios de pago registrados. Luego consulté quién atiende las gestiones sobre datos personales para verificar la actualización de los documentos. El agente respondió:
+
+> Las gestiones sobre datos personales deben ser atendidas por un representante humano de nuestro equipo. Podés comunicarte con atención al cliente de lunes a viernes de 9 a 18 horas para que podamos ayudarte.
+
+El canvas de la sección 2 muestra la ejecución exitosa desde Webhook. La siguiente captura muestra las solicitudes y respuestas recibidas en PowerShell.
+
+![Pruebas del Webhook y base actualizada](capturas/06-webhook.webp)
 
 ### Consulta general: recuperación RAG
 
@@ -151,7 +182,7 @@ El AI Agent tiene configurado On Error: Continue y Always Output Data. En esta p
 
 ![Prueba de error de API](capturas/05-error-api.webp)
 
-Luego restauré el modelo Gemini y verifiqué nuevamente la consulta sobre medios de pago, con ejecución de Supabase y respuesta correcta. Las capturas corresponden a las pruebas realizadas antes de la última actualización del texto de ingesta. El mensaje alternativo orienta al cliente a comunicarse con atención humana; no realiza una derivación automática.
+Luego restauré el modelo Gemini y verifiqué nuevamente la consulta sobre medios de pago, con ejecución de Supabase y respuesta correcta. Las capturas 02 a 05 corresponden a las pruebas realizadas antes de agregar el segundo disparador y actualizar el texto de ingesta; las pruebas del inicio de esta sección documentan la versión actual del flujo. Los dos escenarios de error se probaron antes de agregar el Webhook: se conserva el mismo manejo de errores, con el único cambio en el código de la referencia al nodo que contiene la consulta original. El mensaje alternativo orienta al cliente a comunicarse con atención humana; no realiza una derivación automática.
 
 ## 6. Configuración para reproducir el proyecto
 
@@ -172,5 +203,10 @@ Los archivos JSON son copias de los workflows exportados de n8n, sin referencias
 
 6. Seleccionar esa planilla en el nodo Google Sheets, reemplazando la URL de ejemplo, y seleccionar Gemini 3 Flash Preview en el nodo de modelo. Si esta versión preliminar no está disponible, seleccionar un modelo compatible con herramientas y volver a realizar las pruebas.
 7. Abrir el chat del workflow principal y probar las consultas indicadas. Mantener activada la opción Return Intermediate Steps del AI Agent para que el nodo Code pueda validar los pedidos.
+8. Para probar la segunda entrada, utilizar Execute en el canvas y seleccionar el disparador Webhook si aparece la selección. Copiar su Test URL. Desde Windows PowerShell, enviar una solicitud POST (ajustar la URL si la instalación local utiliza otro puerto o dirección):
 
-Los workflows no requieren publicar ni exponer el chat a Internet para realizar las pruebas desde el editor de n8n.
+```powershell
+(Invoke-RestMethod -Method Post -Uri 'http://localhost:5678/webhook-test/asistente-ecommerce' -ContentType 'application/json' -Body '{"chatInput":"Quien debe atender las gestiones sobre datos personales?"}').output
+```
+
+Los workflows no requieren publicar ni exponer el chat o el Webhook a Internet para realizar las pruebas. El Webhook se probó únicamente de forma local, sin autenticación, con datos ficticios. Antes de habilitarlo en producción es necesario autenticar las solicitudes, validar los datos de entrada y verificar la titularidad de cada pedido.

@@ -8,14 +8,16 @@
       "type": "@n8n/n8n-nodes-langchain.chatTrigger",
       "typeVersion": 1.5,
       "position": [
-        -640,
-        -64
+        -720,
+        -128
       ],
       "id": "1d124ec7-f42c-419c-8c6f-f51f49488cdd",
       "name": "When chat message received"
     },
     {
       "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.chatInput }}",
         "options": {
           "systemMessage": "Sos el asistente de atención al cliente de un ecommerce.\n\nAntes de responder, identificá el tipo de consulta:\n\n- Consultas generales sobre el comercio: es obligatorio ejecutar Supabase Vector Store.\n- Consultas sobre pedidos específicos: es obligatorio ejecutar Google Sheets con el número de pedido indicado.\n- Si falta el número de pedido, solicitalo al cliente.\n\nSeguí este orden:\n1. Ejecutá la herramienta correspondiente.\n2. Leé la información recuperada.\n3. Respondé utilizando exclusivamente esa información.\n\nNo respondas antes de consultar la herramienta cuando corresponda.\nNo simules consultas ni inventes información.\nNo menciones las herramientas al cliente.\nNo modifiques datos ni compartas información de otros pedidos.\nSi la herramienta falla o no devuelve información suficiente, recomendá contactar al equipo de atención al cliente.\n\nRespondé en español, con un tono amable, breve y cercano, utilizando un máximo de tres oraciones.\n\nPara buscar pedidos en Google Sheets, utilizá exclusivamente los dígitos del número proporcionado por el cliente, sin letras, espacios ni símbolos.\nEl campo fecha_compra corresponde exclusivamente a la fecha de compra. No lo interpretes como fecha de envío, entrega o cancelación. Si el cliente solo consulta el estado del pedido, informá únicamente su estado.\n",
           "returnIntermediateSteps": true
@@ -24,8 +26,8 @@
       "type": "@n8n/n8n-nodes-langchain.agent",
       "typeVersion": 3.1,
       "position": [
-        -352,
-        -128
+        -240,
+        48
       ],
       "id": "e58e899a-e6ee-4334-bda7-6964854d0a1f",
       "name": "AI Agent",
@@ -49,8 +51,8 @@
       "type": "@n8n/n8n-nodes-langchain.vectorStoreSupabase",
       "typeVersion": 1.4,
       "position": [
-        -32,
-        64
+        16,
+        208
       ],
       "id": "c0284401-73c4-4d29-b28a-59b05032f8e9",
       "name": "Supabase Vector Store"
@@ -62,8 +64,8 @@
       "type": "@n8n/n8n-nodes-langchain.embeddingsOllama",
       "typeVersion": 1,
       "position": [
-        80,
-        192
+        128,
+        368
       ],
       "id": "9b620a09-10e0-4389-9912-a7300c57ba33",
       "name": "Embeddings Ollama"
@@ -95,8 +97,8 @@
       "type": "n8n-nodes-base.googleSheetsTool",
       "typeVersion": 4.7,
       "position": [
-        -208,
-        144
+        -96,
+        320
       ],
       "id": "889bbead-ba42-44b0-8bd4-a78e67f9117b",
       "name": "Get row(s) in sheet in Google Sheets"
@@ -129,7 +131,7 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.4,
       "position": [
-        256,
+        384,
         -112
       ],
       "id": "2b5d4d5a-633b-40a1-8adf-c15b5a2c8969",
@@ -153,20 +155,20 @@
       "typeVersion": 3.5,
       "position": [
         432,
-        -16
+        96
       ],
       "id": "c026618c-1cf7-4358-8aec-96fd0c54ef36",
       "name": "Edit Fields"
     },
     {
       "parameters": {
-        "jsCode": "const data = $input.first().json;\nconst steps = data.intermediateSteps ?? [];\nconst mensaje = $('When chat message received').first().json.chatInput ?? '';\n\nconst numeros = [...new Set(mensaje.match(/(?<!\\d)\\d{5}(?!\\d)/g) ?? [])];\n\nconst responder = output => [{ json: { output } }];\n\n// Fallo técnico del agente\nif (data.error || !data.output) {\n  return responder('');\n}\n\n// Identificar consultas a Google Sheets\nconst consultas = steps.filter(\n  step => step.action?.tool === 'Get_row_s_in_sheet_in_Google_Sheets'\n);\n\nconst consultaPedido = consultas.length > 0 ||\n  (/pedido/i.test(mensaje) &&\n  (numeros.length > 0 || /estado|dónde|seguimiento/i.test(mensaje)));\n\nif (consultaPedido) {\n  if (numeros.length !== 1) {\n    return responder('¿Podrías indicarme el número de pedido exacto?');\n  }\n\n  const numero = Number(numeros[0]);\n\n  const consulta = consultas.find(\n    step => Number(step.action?.toolInput?.numero_pedido) === numero\n  );\n\n  if (!consulta) {\n    return responder('');\n  }\n\n  let filas;\n\n  try {\n    filas = JSON.parse(consulta.observation);\n  } catch {\n    return responder('');\n  }\n\n  if (filas === '' || (Array.isArray(filas) && filas.length === 0)) {\n    return responder('No encontramos tu pedido. Por favor, verificá el número o comunicate con nuestro equipo de atención al cliente.');\n  }\n\n  if (!Array.isArray(filas)) {\n    return responder('');\n  }\n\n  const pedidos = filas.filter(\n    fila => Number(fila.numero_pedido) === numero\n  );\n\n  if (pedidos.length !== 1 || !pedidos[0].estado) {\n    return responder('');\n  }\n\n  return responder(`El estado de tu pedido ${numero} es: ${pedidos[0].estado}.`);\n}\n\n// Consultas generales\nreturn responder(data.output);"
+        "jsCode": "const data = $input.first().json;\nconst steps = data.intermediateSteps ?? [];\nconst mensaje = $('Normalizar entrada').first().json.chatInput ?? '';\n\nconst numeros = [...new Set(mensaje.match(/(?<!\\d)\\d{5}(?!\\d)/g) ?? [])];\n\nconst responder = output => [{ json: { output } }];\n\n// Fallo técnico del agente\nif (data.error || !data.output) {\n  return responder('');\n}\n\n// Identificar consultas a Google Sheets\nconst consultas = steps.filter(\n  step => step.action?.tool === 'Get_row_s_in_sheet_in_Google_Sheets'\n);\n\nconst consultaPedido = consultas.length > 0 ||\n  (/pedido/i.test(mensaje) &&\n  (numeros.length > 0 || /estado|dónde|seguimiento/i.test(mensaje)));\n\nif (consultaPedido) {\n  if (numeros.length !== 1) {\n    return responder('¿Podrías indicarme el número de pedido exacto?');\n  }\n\n  const numero = Number(numeros[0]);\n\n  const consulta = consultas.find(\n    step => Number(step.action?.toolInput?.numero_pedido) === numero\n  );\n\n  if (!consulta) {\n    return responder('');\n  }\n\n  let filas;\n\n  try {\n    filas = JSON.parse(consulta.observation);\n  } catch {\n    return responder('');\n  }\n\n  if (filas === '' || (Array.isArray(filas) && filas.length === 0)) {\n    return responder('No encontramos tu pedido. Por favor, verificá el número o comunicate con nuestro equipo de atención al cliente.');\n  }\n\n  if (!Array.isArray(filas)) {\n    return responder('');\n  }\n\n  const pedidos = filas.filter(\n    fila => Number(fila.numero_pedido) === numero\n  );\n\n  if (pedidos.length !== 1 || !pedidos[0].estado) {\n    return responder('');\n  }\n\n  return responder(`El estado de tu pedido ${numero} es: ${pedidos[0].estado}.`);\n}\n\n// Consultas generales\nreturn responder(data.output);"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        0,
-        -128
+        144,
+        -80
       ],
       "id": "c35e6880-3b84-4e82-a49a-240568c6f3dd",
       "name": "Code in JavaScript"
@@ -178,11 +180,50 @@
       "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
       "typeVersion": 1.2,
       "position": [
-        -384,
-        48
+        -304,
+        272
       ],
       "id": "90a24a4d-c721-470d-998c-bbaa1c7d9a72",
       "name": "Google Gemini Chat Model"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "asistente-ecommerce",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.3,
+      "position": [
+        -800,
+        144
+      ],
+      "id": "48912d7a-a7b4-423a-ba5b-cc400353033c",
+      "name": "Webhook"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "fde01925-3195-422a-ab0e-a51d058f3fcc",
+              "name": "chatInput",
+              "value": "={{ String($json.chatInput ?? $json.body?.chatInput ?? '').trim() }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        -464,
+        48
+      ],
+      "id": "93770a2b-2c00-405e-88ca-4f5615b80251",
+      "name": "Normalizar entrada"
     }
   ],
   "pinData": {},
@@ -191,7 +232,7 @@
       "main": [
         [
           {
-            "node": "AI Agent",
+            "node": "Normalizar entrada",
             "type": "main",
             "index": 0
           }
@@ -271,6 +312,28 @@
           {
             "node": "AI Agent",
             "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Normalizar entrada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalizar entrada": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
             "index": 0
           }
         ]
