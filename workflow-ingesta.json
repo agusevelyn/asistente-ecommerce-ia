@@ -1,0 +1,138 @@
+{
+  "name": "Asistente Ecommerce - Ingesta de documentos.",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -496,
+        -144
+      ],
+      "id": "1a674102-104b-4094-8bc4-3ee9f81dbf6f",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "4497d7e2-7ff2-442e-b32d-4d3769c8e4bb",
+              "name": "content",
+              "value": "PREGUNTAS FRECUENTES - ECOMMERCE  ENVÍOS Realizamos envíos a todo el país. El plazo estimado de entrega es de 3 a 5 días hábiles para CABA y AMBA, y de 5 a 10 días hábiles para el interior del país. El costo de envío se informa antes de finalizar la compra.  SEGUIMIENTO DE PEDIDOS Una vez despachado el pedido, el cliente recibe por correo electrónico un código de seguimiento.  MEDIOS DE PAGO Aceptamos tarjetas de crédito, débito, transferencias bancarias y Mercado Pago.  CAMBIOS Los clientes pueden solicitar cambios dentro de los 30 días corridos desde la recepción del producto. El producto debe estar sin uso y conservar sus etiquetas originales.  DEVOLUCIONES Las compras realizadas online pueden devolverse dentro de los 10 días corridos desde la recepción del producto, sin perjuicio de los derechos legales del consumidor.  PRODUCTOS DAÑADOS Si el cliente recibe un producto dañado o incorrecto, debe comunicarse con atención al cliente para gestionar el reclamo.  CANCELACIÓN DE PEDIDOS Para solicitar la cancelación de una compra, el cliente debe comunicarse con atención al cliente.  ATENCIÓN AL CLIENTE El horario de atención es de lunes a viernes de 9 a 18 horas, excepto feriados. Las consultas sobre el estado de pedidos pueden resolverse automáticamente. Las gestiones sobre pagos, modificaciones de pedidos o datos personales deben ser atendidas por un representante humano.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        -144,
+        -144
+      ],
+      "id": "b36e7dd2-bdb2-42c7-b9cf-54f8224ff7b5",
+      "name": "Edit Fields"
+    },
+    {
+      "parameters": {
+        "mode": "insert",
+        "tableName": {
+          "__rl": true,
+          "value": "documents",
+          "mode": "list",
+          "cachedResultName": "documents"
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.vectorStoreSupabase",
+      "typeVersion": 1.4,
+      "position": [
+        144,
+        -144
+      ],
+      "id": "6fbb47c0-3225-436f-9962-3d01003da663",
+      "name": "Supabase Vector Store"
+    },
+    {
+      "parameters": {
+        "model": "nomic-embed-text:latest"
+      },
+      "type": "@n8n/n8n-nodes-langchain.embeddingsOllama",
+      "typeVersion": 1,
+      "position": [
+        144,
+        80
+      ],
+      "id": "27cf9e0a-1b1d-4032-98a6-afb1f499f52c",
+      "name": "Embeddings Ollama"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.documentDefaultDataLoader",
+      "typeVersion": 1.1,
+      "position": [
+        336,
+        48
+      ],
+      "id": "f3ce17e1-5e66-42dc-950f-c7d7ee31ab48",
+      "name": "Default Data Loader"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields": {
+      "main": [
+        [
+          {
+            "node": "Supabase Vector Store",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Embeddings Ollama": {
+      "ai_embedding": [
+        [
+          {
+            "node": "Supabase Vector Store",
+            "type": "ai_embedding",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Default Data Loader": {
+      "ai_document": [
+        [
+          {
+            "node": "Supabase Vector Store",
+            "type": "ai_document",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "nodeGroups": []
+}
